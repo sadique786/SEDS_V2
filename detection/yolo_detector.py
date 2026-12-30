@@ -7,11 +7,9 @@ from app.models import DetectionEvent
 
 class YOLODetector:
 
-    def __init__(self):
-
-        self.model = YOLO(
-            "yolov8n.pt"
-        )
+    def __init__(self, model=None, model_path="yolov8n.pt"):
+        """Create a detector using an injected model or the default weights."""
+        self.model = model if model is not None else YOLO(model_path)
 
     def detect(
         self,

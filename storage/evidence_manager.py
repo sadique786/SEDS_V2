@@ -5,11 +5,9 @@ import json
 
 class EvidenceManager:
 
-    def __init__(self):
+    def __init__(self, base_dir="captures"):
 
-        self.base_dir = Path(
-            "captures"
-        )
+        self.base_dir = Path(base_dir)
 
     def create_event_directory(self):
 
