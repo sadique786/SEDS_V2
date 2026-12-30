@@ -8,8 +8,10 @@ import pytest
 from database.database_manager import (
     DatabaseManager,
     DatabaseMigrationError,
+    DuplicateEventError,
     SCHEMA_VERSION,
 )
+from app.models import DetectionEvent
 
 
 TARGET_SCHEMA = [
@@ -345,3 +347,118 @@ def test_migration_closes_connection_after_success_and_failure(tmp_path, monkeyp
     assert failed.closed
     assert failed.rollback_count == 1
     assert failed.in_transaction_on_close is False
+
+
+def test_single_detection_batch_inserts_one_and_returns_count(tmp_path):
+    manager = DatabaseManager(tmp_path / "seds.db")
+    event = DetectionEvent("time", "elephant", 0.9, "one.jpg", "EVT-one")
+
+    assert manager.insert_detections([event]) == 1
+    assert manager.get_all_detections()[0][5] == "EVT-one"
+
+
+def test_multiple_detection_batch_inserts_all_rows_and_returns_count(tmp_path):
+    manager = DatabaseManager(tmp_path / "seds.db")
+    events = [
+        DetectionEvent("time-1", "elephant", 0.9, "one.jpg", "EVT-group"),
+        DetectionEvent("time-2", "elephant", 0.8, "one.jpg", "EVT-group"),
+    ]
+
+    assert manager.insert_detections(events) == 2
+    rows = manager.get_all_detections()
+    assert len(rows) == 2
+    assert {row[5] for row in rows} == {"EVT-group"}
+
+
+def test_duplicate_event_id_inserts_no_rows_and_raises_distinct_error(tmp_path):
+    manager = DatabaseManager(tmp_path / "seds.db")
+    first = DetectionEvent("time", "elephant", 0.9, "one.jpg", "EVT-dup")
+    repeated = DetectionEvent("later", "deer", 0.7, "two.jpg", "EVT-dup")
+    manager.insert_detections([first])
+
+    with pytest.raises(DuplicateEventError, match="already exists"):
+        manager.insert_detections([repeated])
+
+    assert manager.get_all_detections() == [
+        (1, "time", "elephant", 0.9, "one.jpg", "EVT-dup")
+    ]
+
+
+def test_empty_batch_is_rejected(tmp_path):
+    manager = DatabaseManager(tmp_path / "seds.db")
+
+    with pytest.raises(ValueError, match="at least one"):
+        manager.insert_detections([])
+
+
+@pytest.mark.parametrize("event_id", ["", "   ", None])
+def test_missing_event_id_is_rejected(tmp_path, event_id):
+    manager = DatabaseManager(tmp_path / "seds.db")
+    event = DetectionEvent("time", "elephant", 0.9, "one.jpg", event_id)
+
+    with pytest.raises(ValueError, match="must have an event ID"):
+        manager.insert_detections([event])
+
+
+def test_mixed_event_ids_are_rejected(tmp_path):
+    manager = DatabaseManager(tmp_path / "seds.db")
+    events = [
+        DetectionEvent("time-1", "elephant", 0.9, "one.jpg", "EVT-one"),
+        DetectionEvent("time-2", "elephant", 0.8, "one.jpg", "EVT-two"),
+    ]
+
+    with pytest.raises(ValueError, match="share one event ID"):
+        manager.insert_detections(events)
+
+
+def test_later_insert_failure_rolls_back_entire_batch_and_preserves_old_rows(
+    tmp_path,
+):
+    path = tmp_path / "seds.db"
+    manager = DatabaseManager(path)
+    manager.insert_detection("old", "elephant", 0.9, "old.jpg", "EVT-old")
+    with _sqlite_connection(path) as conn:
+        conn.execute(
+            """
+            CREATE TRIGGER fail_selected_detection
+            BEFORE INSERT ON detections
+            WHEN NEW.object_class = 'fail'
+            BEGIN
+                SELECT RAISE(ABORT, 'injected later-row failure');
+            END
+            """
+        )
+
+    events = [
+        DetectionEvent("time-1", "elephant", 0.9, "new.jpg", "EVT-new"),
+        DetectionEvent("time-2", "fail", 0.8, "new.jpg", "EVT-new"),
+    ]
+    with pytest.raises(sqlite3.IntegrityError, match="injected later-row failure"):
+        manager.insert_detections(events)
+
+    assert manager.get_all_detections() == [
+        (1, "old", "elephant", 0.9, "old.jpg", "EVT-old")
+    ]
+
+
+def test_batch_keeps_schema_version_unchanged(tmp_path):
+    path = tmp_path / "seds.db"
+    manager = DatabaseManager(path)
+    version_before = _user_version(path)
+
+    manager.insert_detections(
+        [DetectionEvent("time", "elephant", 0.9, "one.jpg", "EVT-one")]
+    )
+
+    assert _user_version(path) == version_before == SCHEMA_VERSION
+    assert _schema(path) == TARGET_SCHEMA
+
+
+def test_legacy_single_detection_insert_remains_compatible(tmp_path):
+    manager = DatabaseManager(tmp_path / "seds.db")
+
+    manager.insert_detection("time", "elephant", 0.9, "one.jpg", "EVT-legacy")
+
+    assert manager.get_all_detections() == [
+        (1, "time", "elephant", 0.9, "one.jpg", "EVT-legacy")
+    ]
