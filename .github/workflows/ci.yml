@@ -1,0 +1,70 @@
+# Runs the automated checks on every pull request and every push to main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# CI only reads the code. It cannot push, comment or release.
+permissions:
+  contents: read
+
+# A new push to the same branch replaces a run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Ultralytics must not install packages on its own during a test run.
+      YOLO_AUTOINSTALL: "false"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Check that every Python file compiles
+        run: python -m compileall -q .
+
+      # The extra index offers CPU builds of the PyTorch versions pinned in
+      # requirements.txt. pip prefers them, which avoids GBs of NVIDIA packages.
+      - name: Install dependencies
+        run: >
+          python -m pip install
+          -r requirements.txt -r requirements-dev.txt
+          --extra-index-url https://download.pytorch.org/whl/cpu
+
+      # New test files in tests/unit are picked up automatically.
+      # The ignored files are old manual scripts that run when imported. They
+      # can write to the default database and logs, so pytest must not load them.
+      # tests/integration holds only scripts of that kind and is left out.
+      - name: Run unit tests
+        run: >
+          python -m pytest tests/unit -v
+          --ignore=tests/unit/test_analytics.py
+          --ignore=tests/unit/test_config.py
+          --ignore=tests/unit/test_event.py
+          --ignore=tests/unit/test_logger.py
+          --ignore=tests/unit/test_rules_engine.py
+
+      - name: Check that tests left project data alone
+        if: ${{ !cancelled() }}
+        run: |
+          changed="$(git status --porcelain)"
+          databases="$(find . -name '*.db' -not -path './.git/*')"
+          if [ -n "$changed$databases" ]; then
+            echo "::error::Tests changed project files or created a database. Use tmp_path instead."
+            echo "$changed"
+            echo "$databases"
+            exit 1
+          fi
