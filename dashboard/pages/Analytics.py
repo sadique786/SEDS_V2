@@ -27,14 +27,23 @@ st.title(
     "Analytics"
 )
 
-fig = px.histogram(
-    df,
-    x="Confidence",
-    nbins=10,
-    title="Confidence Distribution"
-)
+if df.empty:
 
-st.plotly_chart(
-    fig,
-    use_container_width=True
-)
+    st.info(
+        "No detections in database/seds.db yet. If you expected some, "
+        "check that the dashboard was started from the project folder."
+    )
+
+else:
+
+    fig = px.histogram(
+        df,
+        x="Confidence",
+        nbins=10,
+        title="Confidence Distribution"
+    )
+
+    st.plotly_chart(
+        fig,
+        use_container_width=True
+    )
