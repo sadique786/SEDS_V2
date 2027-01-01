@@ -21,11 +21,12 @@ Wildlife entering human-populated areas can create risks for people, animals, cr
 |---|---|---|
 | YOLO inference on an image | Implemented in code; runtime depends on weights and installed dependencies | `detection/yolo_detector.py` defaults to `YOLO("yolov8n.pt")` and returns one `DetectionEvent` per box. A model object or explicit model path can be injected. |
 | Mock detection | Implemented in code | `detection/mock_detector.py` returns a fixed elephant event. |
-| Confidence and class rules | Implemented as a separate component | `decision/rules_engine.py` reads YAML values or accepts injected values; `DetectionService` does not call it. |
+| Confidence and class rules | Implemented | `decision/rules_engine.py` reads YAML values or accepts injected values, and raises `ValueError` for a missing or invalid threshold or target class list. Class names are not checked against the model. |
+| Image processing | Implemented in code; no entry point uses it yet | `DetectionService.process_image()` takes one image file through detection, rules, batch saving and metadata. |
 | SQLite detection records | Implemented | `DatabaseManager` uses schema version 1 with six detection columns and supports single-row and atomic same-event batch inserts. |
 | Dashboard | Implemented, basic | Home metrics, a history table, and confidence histogram read SQLite through `AnalyticsManager`. |
-| Evidence metadata | Partially implemented | `EvidenceManager` can write JSON metadata to a configurable base directory. It is not called by `DetectionService`; automatic metadata or image storage is absent. |
-| Event IDs | Partially implemented | `EventManager` generates IDs; the database batch API groups rows by a shared ID and guards duplicate IDs for callers using that API. No time/space event aggregation is implemented. |
+| Evidence metadata | Partially implemented | `EvidenceManager` can write JSON metadata to a configurable base directory. `process_image()` calls it after saving accepted detections. Images are not copied or stored. |
+| Event IDs | Partially implemented | `EventManager` generates full UUID-based IDs, and `process_image()` gives one ID to all accepted detections in an image; the database batch API groups rows by a shared ID and guards duplicate IDs for callers using that API. No time/space event aggregation is implemented. |
 | Camera, video, tracking, cloud, alerts, active learning | Planned or placeholder only | No complete corresponding pipeline is present. |
 | Raspberry Pi operation | Hardware-unverified | No deployment or performance validation is documented. |
 
@@ -33,17 +34,27 @@ Wildlife entering human-populated areas can create risks for people, animals, cr
 
 ```mermaid
 flowchart LR
-    A[MockDetector or YOLODetector] --> B[DetectionEvent]
-    B -. separate component .-> C[RulesEngine]
-    B --> D[DetectionService]
-    D --> E[(SQLite detections)]
-    D --> F[Application log]
-    G[EvidenceManager] -. writes metadata when called .-> H[JSON under captures/]
-    E --> I[AnalyticsManager]
-    I --> J[Streamlit pages]
+    I[Image file] --> P[DetectionService.process_image]
+    P --> A[YOLODetector]
+    A --> B[DetectionEvent per box]
+    B --> C[RulesEngine]
+    C -- accepted --> E[(SQLite detections)]
+    C -- rejected --> R[Returned in the result, not saved]
+    E -- after the save succeeds --> G[EvidenceManager]
+    G --> H[JSON under captures/]
+    E --> M[AnalyticsManager]
+    M --> J[Streamlit pages]
 ```
 
-The diagram shows available components, not an automatically orchestrated end-to-end flow. `DetectionService` saves one event at a time with `insert_detection()`. `EventManager` and the batch method `DatabaseManager.insert_detections()` are also separate: no application code calls them yet. See [Architecture](docs/Architecture.md) and [Detection Pipeline](docs/DetectionPipeline.md).
+`DetectionService.process_image(image_path)` processes one image file:
+
+1. It checks that the file exists and can be read as an image.
+2. It runs the detector and applies the rules to each detection. The default detector and rules engine are created on the first call.
+3. If nothing is accepted, it returns `no_accepted_detections` and saves nothing.
+4. Otherwise it gives the accepted detections one event ID and saves them in a single transaction with `DatabaseManager.insert_detections()`.
+5. It then writes the JSON metadata. If only this step fails, the saved rows are kept and the result is `partial_success`; otherwise the result is `saved`.
+
+Image, configuration, detector, rules and database errors are raised, and nothing is saved. `DetectionService.process_detection(event)` still saves one event with `insert_detection()`, without rules or metadata. See [Architecture](docs/Architecture.md) and [Detection Pipeline](docs/DetectionPipeline.md).
 
 ## Project documentation
 
@@ -116,23 +127,23 @@ After installing the runtime dependencies, install the test tooling and run the 
 
 ```bash
 python -m pip install -r requirements-dev.txt
-python -m pytest tests/unit/test_database.py tests/unit/test_component_injection.py -v
+python -m pytest tests/unit/test_database.py tests/unit/test_component_injection.py tests/unit/test_process_image.py tests/unit/test_rules_engine_validation.py -v
 ```
 
-The database and dependency-injection suites use temporary databases and storage paths, and fake models instead of YOLO weights. The CI workflow in `.github/workflows/ci.yml` runs the same two suites on every pull request and every push to `main`. It also checks that every Python file compiles and that the tests leave project files unchanged.
+These four suites use temporary databases and storage paths, and fake detectors or models instead of YOLO weights. The CI workflow in `.github/workflows/ci.yml` runs the same suites on every pull request and every push to `main`. It also checks that every Python file compiles and that the tests leave project files unchanged.
 
 Several older files under `tests/unit/` and `tests/integration/` remain manual scripts that run at import time; some access the default database, write under `captures/`, or load YOLO weights. Do not treat those scripts as safe pytest cases or run them as a suite without reviewing them first. CI excludes them. Hardware and performance test folders contain no substantive cases.
 
 ## Data and database
 
-The manager uses `database/seds.db` relative to the current working directory. The database is ignored by Git and initialized by `DatabaseManager` with `PRAGMA user_version` set to schema version 1. `insert_detections()` writes a nonempty same-event group in one transaction and rejects an event ID already present when called through that API. This duplicate guard does not cover direct SQL or legacy `insert_detection()` calls. Detection image paths are stored as strings; `EvidenceManager` writes JSON metadata under date-based `captures/YYYY/MM/DD/` folders when called. The detection service does not automatically save images or metadata. See [Database](docs/Database.md).
+The manager uses `database/seds.db` relative to the current working directory. The database is ignored by Git and initialized by `DatabaseManager` with `PRAGMA user_version` set to schema version 1. `insert_detections()` writes a nonempty same-event group in one transaction and rejects an event ID already present when called through that API. This duplicate guard does not cover direct SQL or legacy `insert_detection()` calls. Detection image paths are stored as strings; `EvidenceManager` writes JSON metadata under date-based `captures/YYYY/MM/DD/` folders when called. `DetectionService.process_image()` calls both `insert_detections()` and `EvidenceManager`, and does not save a copy of the image. An interrupted metadata write can leave an incomplete JSON file, while the database rows stay intact. See [Database](docs/Database.md).
 
 ## Limitations and deployment status
 
 - The application entry point does not orchestrate detection.
-- The rules engine, detector, evidence manager, and persistence service are separate components.
-- The detection service does not yet orchestrate the detector, rules, event IDs, batch persistence, and evidence metadata into one image-processing operation.
-- Automated pytest coverage is limited to database reliability and dependency injection. YOLO inference, the dashboard and the older manual scripts are not covered.
+- `DetectionService.process_image()` handles one image file per call. It does not accept folders, videos, URLs, or camera streams.
+- A misspelled or wrongly capitalized target class is not reported, and its detections are rejected.
+- Automated pytest coverage is limited to database reliability, dependency injection, image processing with fake detectors, and rules configuration. YOLO inference, the dashboard and the older manual scripts are not covered.
 - No video inference, object tracking, camera capture pipeline, cloud synchronization, or notification integration is implemented.
 - Raspberry Pi 4B deployment, CPU performance, memory use, camera operation, and startup behavior are not validated.
 - No accuracy, latency, or benchmark results are claimed.

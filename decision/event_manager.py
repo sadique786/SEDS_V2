@@ -7,5 +7,5 @@ class EventManager:
 
         return (
             "EVT-" +
-            str(uuid4())[:8]
+            str(uuid4())
         )
