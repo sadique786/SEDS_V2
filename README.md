@@ -2,7 +2,7 @@
 
 **Smart Elephant Detection System (SEDS) V2** is an early-stage, local wildlife detection project. It currently contains image-based YOLO inference, a configurable class/confidence rules component, SQLite persistence, JSON evidence metadata writing, and a Streamlit dashboard. These components are not yet connected into a complete automated monitoring system.
 
-> **Status:** Prototype for development and simulation on macOS. Raspberry Pi deployment has not been validated. `app/main.py` initializes configuration, logging, and the database; it is not a detection-system launcher.
+> **Status:** Prototype for development and simulation on macOS. Raspberry Pi deployment has not been validated. `app/main.py` initializes configuration, logging, and the database, and can process one image file with `--image`. It does not start continuous monitoring.
 
 ## Motivation and problem
 
@@ -22,7 +22,7 @@ Wildlife entering human-populated areas can create risks for people, animals, cr
 | YOLO inference on an image | Implemented in code; runtime depends on weights and installed dependencies | `detection/yolo_detector.py` defaults to `YOLO("yolov8n.pt")` and returns one `DetectionEvent` per box. A model object or explicit model path can be injected. |
 | Mock detection | Implemented in code | `detection/mock_detector.py` returns a fixed elephant event. |
 | Confidence and class rules | Implemented | `decision/rules_engine.py` reads YAML values or accepts injected values, and raises `ValueError` for a missing or invalid threshold or target class list. Class names are not checked against the model. |
-| Image processing | Implemented in code; no entry point uses it yet | `DetectionService.process_image()` takes one image file through detection, rules, batch saving and metadata. |
+| Image processing | Implemented for one image file per run | `python -m app.main --image FILE` calls `DetectionService.process_image()`, which takes the file through detection, rules, batch saving and metadata. |
 | SQLite detection records | Implemented | `DatabaseManager` uses schema version 1 with six detection columns and supports single-row and atomic same-event batch inserts. |
 | Dashboard | Implemented, basic | Home metrics, a history table, and confidence histogram read SQLite through `AnalyticsManager`. |
 | Evidence metadata | Partially implemented | `EvidenceManager` can write JSON metadata to a configurable base directory. `process_image()` calls it after saving accepted detections. Images are not copied or stored. |
@@ -103,13 +103,43 @@ For reproducibility, contributors should record that checksum, the model source,
 
 ## Running the application components
 
-`app/main.py` is only an initialization placeholder. From the repository root, after setup:
+### Start-up check
+
+From the repository root, after setup:
 
 ```bash
 python -m app.main
 ```
 
 This initializes the logger, reads `config/config.yaml`, and constructs `DatabaseManager`; it does **not** run inference, apply rules, or start a camera/video stream. Database initialization validates or migrates supported schemas to version 1, including adding nullable `event_id` to the recognized legacy five-column schema. See [Database](docs/Database.md).
+
+### Detect animals in one image
+
+From the repository root:
+
+```bash
+python -m app.main --image test_images/elephant.jpg
+```
+
+This runs YOLO on the image, saves the accepted detections to `database/seds.db` and their JSON metadata under `captures/`, and prints each accepted and rejected detection with the rule that was applied. Ultralytics prints its own progress lines first.
+
+For a trial run that leaves your records alone, choose other locations:
+
+```bash
+python -m app.main --image test_images/elephant.jpg --db /tmp/seds-trial/test.db --evidence-dir /tmp/seds-trial/evidence
+```
+
+| Outcome | What is saved | Exit code |
+|---|---|---|
+| Detections accepted | Database rows and JSON metadata | 0 |
+| Nothing accepted | Nothing | 0 |
+| Error, such as a missing image, invalid configuration or a database failure | Nothing | 1 |
+| Wrong options | Nothing | 2 |
+| Rows saved, but the metadata file failed | Database rows only | 3 |
+
+Errors print one line, and the details go to `logs/application.log`. If there is no database, the command creates one. It never upgrades an existing one: if the database still has the older schema, or has an interrupted write that SQLite must undo first, the command stops and changes nothing. Back up `database/seds.db`, and `database/seds.db-journal` if it exists, then run `python -m app.main`, which opens and upgrades it.
+
+By default, Ultralytics sends anonymous usage data to Google Analytics when it runs online. `yolo settings sync=False` turns this off.
 
 ### Streamlit dashboard
 
@@ -127,10 +157,10 @@ After installing the runtime dependencies, install the test tooling and run the 
 
 ```bash
 python -m pip install -r requirements-dev.txt
-python -m pytest tests/unit/test_database.py tests/unit/test_component_injection.py tests/unit/test_process_image.py tests/unit/test_rules_engine_validation.py -v
+python -m pytest tests/unit/test_database.py tests/unit/test_component_injection.py tests/unit/test_main.py tests/unit/test_process_image.py tests/unit/test_rules_engine_validation.py -v
 ```
 
-These four suites use temporary databases and storage paths, and fake detectors or models instead of YOLO weights. The CI workflow in `.github/workflows/ci.yml` runs the same suites on every pull request and every push to `main`. It also checks that every Python file compiles and that the tests leave project files unchanged.
+These five suites use temporary databases and storage paths, and fake detectors or models instead of YOLO weights. The CI workflow in `.github/workflows/ci.yml` runs the same suites on every pull request and every push to `main`. It also checks that every Python file compiles and that the tests leave project files unchanged.
 
 Several older files under `tests/unit/` and `tests/integration/` remain manual scripts that run at import time; some access the default database, write under `captures/`, or load YOLO weights. Do not treat those scripts as safe pytest cases or run them as a suite without reviewing them first. CI excludes them. Hardware and performance test folders contain no substantive cases.
 
@@ -140,10 +170,9 @@ The manager uses `database/seds.db` relative to the current working directory. T
 
 ## Limitations and deployment status
 
-- The application entry point does not orchestrate detection.
-- `DetectionService.process_image()` handles one image file per call. It does not accept folders, videos, URLs, or camera streams.
+- `python -m app.main --image` and `DetectionService.process_image()` handle one image file at a time. They do not accept folders, videos, URLs, or camera streams.
 - A misspelled or wrongly capitalized target class is not reported, and its detections are rejected.
-- Automated pytest coverage is limited to database reliability, dependency injection, image processing with fake detectors, and rules configuration. YOLO inference, the dashboard and the older manual scripts are not covered.
+- Automated pytest coverage is limited to database reliability, dependency injection, image processing and its command with fake detectors, and rules configuration. YOLO inference, the dashboard and the older manual scripts are not covered.
 - No video inference, object tracking, camera capture pipeline, cloud synchronization, or notification integration is implemented.
 - Raspberry Pi 4B deployment, CPU performance, memory use, camera operation, and startup behavior are not validated.
 - No accuracy, latency, or benchmark results are claimed.
