@@ -157,16 +157,16 @@ After installing the runtime dependencies, install the test tooling and run the 
 
 ```bash
 python -m pip install -r requirements-dev.txt
-python -m pytest tests/unit/test_database.py tests/unit/test_component_injection.py tests/unit/test_main.py tests/unit/test_process_image.py tests/unit/test_rules_engine_validation.py -v
+python -m pytest tests/unit/test_database.py tests/unit/test_component_injection.py tests/unit/test_evidence_manager.py tests/unit/test_main.py tests/unit/test_process_image.py tests/unit/test_rules_engine_validation.py -v
 ```
 
-These five suites use temporary databases and storage paths, and fake detectors or models instead of YOLO weights. The CI workflow in `.github/workflows/ci.yml` runs the same suites on every pull request and every push to `main`. It also checks that every Python file compiles and that the tests leave project files unchanged.
+These six suites use temporary databases and storage paths, and fake detectors or models instead of YOLO weights. The CI workflow in `.github/workflows/ci.yml` runs the same suites on every pull request and every push to `main`. It also checks that every Python file compiles and that the tests leave project files unchanged.
 
 Several older files under `tests/unit/` and `tests/integration/` remain manual scripts that run at import time; some access the default database, write under `captures/`, or load YOLO weights. Do not treat those scripts as safe pytest cases or run them as a suite without reviewing them first. CI excludes them. Hardware and performance test folders contain no substantive cases.
 
 ## Data and database
 
-The manager uses `database/seds.db` relative to the current working directory. The database is ignored by Git and initialized by `DatabaseManager` with `PRAGMA user_version` set to schema version 1. `insert_detections()` writes a nonempty same-event group in one transaction and rejects an event ID already present when called through that API. This duplicate guard does not cover direct SQL or legacy `insert_detection()` calls. Detection image paths are stored as strings; `EvidenceManager` writes JSON metadata under date-based `captures/YYYY/MM/DD/` folders when called. `DetectionService.process_image()` calls both `insert_detections()` and `EvidenceManager`, and does not save a copy of the image. An interrupted metadata write can leave an incomplete JSON file, while the database rows stay intact. See [Database](docs/Database.md).
+The manager uses `database/seds.db` relative to the current working directory. The database is ignored by Git and initialized by `DatabaseManager` with `PRAGMA user_version` set to schema version 1. `insert_detections()` writes a nonempty same-event group in one transaction and rejects an event ID already present when called through that API. This duplicate guard does not cover direct SQL or legacy `insert_detection()` calls. Detection image paths are stored as strings; `EvidenceManager` writes JSON metadata under date-based `captures/YYYY/MM/DD/` folders when called. `DetectionService.process_image()` calls both `insert_detections()` and `EvidenceManager`, and does not save a copy of the image. The JSON is written to a temporary file and then renamed, so an interrupted write does not leave an incomplete `.json` file, and the database rows stay intact. If the program is killed during the write, a `.json.tmp` file can remain. See [Database](docs/Database.md).
 
 ## Limitations and deployment status
 
