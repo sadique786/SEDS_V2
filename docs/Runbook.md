@@ -9,7 +9,7 @@ cd SEDS_V2
 source venv/bin/activate
 ```
 
-This runbook describes the code at commit `6c3d891` (1 January 2027). If the project is not installed yet, follow the setup steps in the [SEDS_V2 project guide](ProjectGuide.md).
+This runbook describes the code at commit `84e8aef` (1 January 2027). If the project is not installed yet, follow the setup steps in the [SEDS_V2 project guide](ProjectGuide.md).
 
 | Task | Command | What it does to your data |
 | --- | --- | --- |
@@ -198,7 +198,7 @@ Find the words from your error message in the first column. For a photo that fai
 | `ParserError` or `ScannerError` | The layout of `config/config.yaml` is broken | Fix the indentation, or go back to the original with `git restore config/config.yaml` |
 | `No module named 'app'`, or `No such file or directory: 'config/config.yaml'` | You are in the wrong folder | Go to the project folder |
 | `No module named` with any other name, such as `yaml` or `cv2` | The environment is not active | Run `source venv/bin/activate` |
-| `type NoneType doesn't define __round__ method` on the dashboard | The database has no sightings yet | Process a photo first. The other two pages still work. |
+| `No detections in database/seds.db yet` on the dashboard | Nothing has been saved yet, or the dashboard was started from the wrong folder | Process a photo first. If you expected sightings, stop the dashboard, go to the project folder and start it again. |
 | `the metadata file was not written` | The sightings are saved, but the evidence file is not | Free some disk space or fix the permissions of `captures/`. Do not run the photo again. |
 
 If `yolov8n.pt` is missing, the program downloads a new copy from the internet without asking. To get the project's own copy back, run `git restore yolov8n.pt`.
@@ -207,11 +207,11 @@ If `yolov8n.pt` is missing, the program downloads a new copy from the internet w
 
 ### Run the tests
 
-These commands run only the safe tests, which use temporary files. Expect `148 passed`:
+These commands run only the safe tests, which use temporary files. Expect `158 passed`:
 
 ```bash
 python -m pip install -r requirements-dev.txt
-python -m pytest tests/unit/test_database.py tests/unit/test_component_injection.py tests/unit/test_evidence_manager.py tests/unit/test_main.py tests/unit/test_process_image.py tests/unit/test_rules_engine_validation.py -v
+python -m pytest tests/unit/test_database.py tests/unit/test_component_injection.py tests/unit/test_dashboard.py tests/unit/test_evidence_manager.py tests/unit/test_main.py tests/unit/test_process_image.py tests/unit/test_rules_engine_validation.py -v
 ```
 
 The tests use a fake detector, so also process the sample photo with the detection check above.

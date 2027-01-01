@@ -4,14 +4,14 @@
 
 SEDS_V2 (Smart Elephant Intrusion Detection System V2) finds elephants in a photo, saves each sighting in a local database, and shows the totals on a dashboard. It is a prototype: you start it by hand, and it handles one photo at a time.
 
-The long-term aim is a Raspberry Pi that watches a camera and sends an alert when elephants approach people or crops. Most of that is still to be built. This guide describes the code at commit `6c3d891` (1 January 2027).
+The long-term aim is a Raspberry Pi that watches a camera and sends an alert when elephants approach people or crops. Most of that is still to be built. This guide describes the code at commit `84e8aef` (1 January 2027).
 
 | Capability | State | Detail |
 | --- | --- | --- |
 | Detect animals in one image file | Works | `python -m app.main --image FILE`, using the YOLOv8n model |
 | Filter by animal and confidence | Works | Set to elephants at 0.85 confidence or higher |
 | Save sightings | Works | Database rows, plus one JSON file per photo. The photo itself is not copied. |
-| Dashboard | Works | Total, average confidence, history and a confidence chart. The home page shows an error while the database is empty. |
+| Dashboard | Works | Total, average confidence, history and a confidence chart. Each page says so when nothing has been saved yet. |
 | Live camera, video and tracking | Not built | `tracking/` is an empty placeholder |
 | Alerts, cloud sync and active learning | Not built | `alerts/` and `cloud/` are empty placeholders |
 | Running on a Raspberry Pi | Not tested | No speed, memory or camera check has been done |
@@ -176,7 +176,7 @@ Only the path to the photo is stored. Keep the originals, because moving or dele
 
 Every change reaches `main` through a pull request, and GitHub allows the merge only when the `Tests` check is green. Direct pushes to `main` are blocked.
 
-The check compiles every Python file, runs 148 automated tests, and confirms that the tests left the project files alone. The tests use temporary databases and a fake detector, so they cover the saving, rules and command-line code. They do not cover real YOLO results or the dashboard.
+The check compiles every Python file, runs 158 automated tests, and confirms that the tests left the project files alone. The tests use temporary databases and a fake detector, so they cover the saving, rules and command-line code. They also check what the dashboard pages say, but not how they look. They do not cover real YOLO results.
 
 Do not run plain `pytest`. Older scripts in `tests/unit/` and `tests/integration/` run as soon as pytest loads them, and some add fake sightings to your real database. The safe test command is in the [runbook](Runbook.md).
 
