@@ -153,7 +153,7 @@ Launch from the repository root so relative database and config paths resolve co
 streamlit run dashboard/Home.py
 ```
 
-Streamlit discovers the additional pages in `dashboard/pages/`. The dashboard reads the local SQLite database. Home metrics can fail when there are no rows because average confidence is `None` and the page rounds it.
+Streamlit discovers the additional pages in `dashboard/pages/`. The dashboard reads the local SQLite database. When it holds no detections, every page says so instead of showing an empty table or chart. Opening a page creates an empty database if the file is missing, so the same message appears when the dashboard is started from the wrong folder.
 
 ## Tests and development scripts
 
@@ -161,10 +161,10 @@ After installing the runtime dependencies, install the test tooling and run the 
 
 ```bash
 python -m pip install -r requirements-dev.txt
-python -m pytest tests/unit/test_database.py tests/unit/test_component_injection.py tests/unit/test_evidence_manager.py tests/unit/test_main.py tests/unit/test_process_image.py tests/unit/test_rules_engine_validation.py -v
+python -m pytest tests/unit/test_database.py tests/unit/test_component_injection.py tests/unit/test_dashboard.py tests/unit/test_evidence_manager.py tests/unit/test_main.py tests/unit/test_process_image.py tests/unit/test_rules_engine_validation.py -v
 ```
 
-These six suites use temporary databases and storage paths, and fake detectors or models instead of YOLO weights. The CI workflow in `.github/workflows/ci.yml` runs the same suites on every pull request and every push to `main`. It also checks that every Python file compiles and that the tests leave project files unchanged.
+These seven suites use temporary databases and storage paths, and fake detectors or models instead of YOLO weights. The CI workflow in `.github/workflows/ci.yml` runs the same suites on every pull request and every push to `main`. It also checks that every Python file compiles and that the tests leave project files unchanged.
 
 Several older files under `tests/unit/` and `tests/integration/` remain manual scripts that run at import time; some access the default database, write under `captures/`, or load YOLO weights. Do not treat those scripts as safe pytest cases or run them as a suite without reviewing them first. CI excludes them. Hardware and performance test folders contain no substantive cases.
 
@@ -176,7 +176,7 @@ The manager uses `database/seds.db` relative to the current working directory. T
 
 - `python -m app.main --image` and `DetectionService.process_image()` handle one image file at a time. They do not accept folders, videos, URLs, or camera streams.
 - A misspelled or wrongly capitalized target class is not reported, and its detections are rejected.
-- Automated pytest coverage is limited to database reliability, dependency injection, image processing and its command with fake detectors, and rules configuration. YOLO inference, the dashboard and the older manual scripts are not covered.
+- Automated pytest coverage is limited to database reliability, dependency injection, image processing and its command with fake detectors, rules configuration, and the content of the dashboard pages. YOLO inference, the look of the dashboard and the older manual scripts are not covered.
 - No video inference, object tracking, camera capture pipeline, cloud synchronization, or notification integration is implemented.
 - Raspberry Pi 4B deployment, CPU performance, memory use, camera operation, and startup behavior are not validated.
 - No accuracy, latency, or benchmark results are claimed.
