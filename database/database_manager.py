@@ -4,7 +4,9 @@ from contextlib import contextmanager
 from pathlib import Path
 import re
 import sqlite3
-from typing import Iterator
+from typing import Iterator, Sequence
+
+from app.models import DetectionEvent
 
 
 SCHEMA_VERSION = 1
@@ -32,6 +34,10 @@ CREATE TABLE detections (
 
 class DatabaseMigrationError(RuntimeError):
     """Raised when a database schema cannot be safely migrated or adopted."""
+
+
+class DuplicateEventError(RuntimeError):
+    """Raised when a detection batch uses an event ID already in the DB."""
 
 
 class DatabaseManager:
@@ -221,6 +227,68 @@ class DatabaseManager:
                 (timestamp, object_class, confidence, image_path, event_id),
             )
             conn.commit()
+        except BaseException:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def insert_detections(self, events: Sequence[DetectionEvent]) -> int:
+        """Insert one complete event group in a single SQLite transaction.
+
+        Duplicate protection applies to callers using this guarded method;
+        direct SQL and legacy ``insert_detection`` calls do not participate in
+        the event ID check.
+
+        Raises:
+            ValueError: If the batch is empty, contains a missing event ID,
+                or contains more than one event ID.
+            DuplicateEventError: If the event ID already exists.
+        """
+        if not events:
+            raise ValueError("Detection batch must contain at least one event.")
+
+        event_ids = [event.event_id for event in events]
+        if any(not isinstance(event_id, str) or not event_id.strip()
+               for event_id in event_ids):
+            raise ValueError("Every detection in a batch must have an event ID.")
+
+        event_id = event_ids[0]
+        if any(candidate != event_id for candidate in event_ids[1:]):
+            raise ValueError("All detections in a batch must share one event ID.")
+
+        conn = self.get_connection()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            existing = conn.execute(
+                "SELECT 1 FROM detections WHERE event_id = ? LIMIT 1",
+                (event_id,),
+            ).fetchone()
+            if existing is not None:
+                raise DuplicateEventError(
+                    f"Detection event {event_id!r} already exists."
+                )
+
+            conn.executemany(
+                """
+                INSERT INTO detections
+                    (timestamp, object_class, confidence, image_path, event_id)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        event.timestamp,
+                        event.object_class,
+                        event.confidence,
+                        event.image_path,
+                        event.event_id,
+                    )
+                    for event in events
+                ],
+            )
+            conn.commit()
+            return len(events)
         except BaseException:
             if conn.in_transaction:
                 conn.rollback()

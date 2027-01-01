@@ -3,18 +3,20 @@ from config.config_manager import ConfigManager
 
 class RulesEngine:
 
-    def __init__(self):
+    def __init__(self, threshold=None, target_classes=None):
 
-        self.config = ConfigManager()
+        self.config = ConfigManager() if threshold is None or target_classes is None else None
 
-        self.threshold = self.config.get(
-            "detection",
-            "confidence_threshold"
+        self.threshold = (
+            threshold
+            if threshold is not None
+            else self.config.get("detection", "confidence_threshold")
         )
 
-        self.target_classes = self.config.get(
-            "detection",
-            "target_classes"
+        self.target_classes = (
+            target_classes
+            if target_classes is not None
+            else self.config.get("detection", "target_classes")
         )
 
     def validate_detection(

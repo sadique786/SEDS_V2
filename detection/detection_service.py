@@ -7,9 +7,9 @@ from app.utils.logger import setup_logger
 
 class DetectionService:
 
-    def __init__(self):
+    def __init__(self, db=None):
 
-        self.db = DatabaseManager()
+        self.db = db if db is not None else DatabaseManager()
 
         self.logger = setup_logger()
 
