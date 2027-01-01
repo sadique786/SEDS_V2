@@ -34,7 +34,16 @@ st.title(
     "Detection History"
 )
 
-st.dataframe(
-    df,
-    use_container_width=True
-)
+if df.empty:
+
+    st.info(
+        "No detections in database/seds.db yet. If you expected some, "
+        "check that the dashboard was started from the project folder."
+    )
+
+else:
+
+    st.dataframe(
+        df,
+        use_container_width=True
+    )

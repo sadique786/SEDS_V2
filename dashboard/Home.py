@@ -22,6 +22,16 @@ st.title(
     "🐘 SEDS v2 Dashboard"
 )
 
+average_confidence = analytics.average_confidence()
+
+# The average is None when the database has no detections.
+if average_confidence is None:
+
+    st.info(
+        "No detections in database/seds.db yet. If you expected some, "
+        "check that the dashboard was started from the project folder."
+    )
+
 col1, col2 = st.columns(2)
 
 with col1:
@@ -35,8 +45,6 @@ with col2:
 
     st.metric(
         "Average Confidence",
-        round(
-            analytics.average_confidence(),
-            2
-        )
+        None if average_confidence is None
+        else round(average_confidence, 2)
     )
