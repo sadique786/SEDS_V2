@@ -58,7 +58,11 @@ Image, configuration, detector, rules and database errors are raised, and nothin
 
 ## Project documentation
 
-The `docs/` pages linked in this README have not been merged into `main` yet.
+- [Project guide](docs/ProjectGuide.md) — what works today, setup, use, settings and limits
+- [Runbook](docs/Runbook.md) — processing photos, health checks, backups, upgrades and error messages
+- [Presentation](docs/Presentation.pdf) — 14 slides that introduce the project
+
+The other `docs/` pages linked in this README have not been merged into `main` yet:
 
 - [Folder structure](docs/FolderStructure.md)
 - [Database](docs/Database.md)
