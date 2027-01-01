@@ -43,15 +43,17 @@ flowchart LR
     I --> J[Streamlit pages]
 ```
 
-The diagram shows available components, not an automatically orchestrated end-to-end flow. See [Architecture](docs/Architecture.md) and [Detection Pipeline](docs/DetectionPipeline.md).
+The diagram shows available components, not an automatically orchestrated end-to-end flow. `DetectionService` saves one event at a time with `insert_detection()`. `EventManager` and the batch method `DatabaseManager.insert_detections()` are also separate: no application code calls them yet. See [Architecture](docs/Architecture.md) and [Detection Pipeline](docs/DetectionPipeline.md).
 
 ## Project documentation
+
+The `docs/` pages linked in this README have not been merged into `main` yet.
 
 - [Folder structure](docs/FolderStructure.md)
 - [Database](docs/Database.md)
 - [Dashboard](docs/Dashboard.md)
 - [Raspberry Pi deployment plan](docs/RaspberryPiDeployment.md) — unvalidated on hardware
-- [Testing guide](docs/Testing.md) — describes current scripts; no pytest suite is claimed
+- [Testing guide](docs/Testing.md) — until it is added, see [Tests and development scripts](#tests-and-development-scripts)
 - [Roadmap](docs/Roadmap.md) — proposed work is labeled as planned
 - [Code quality audit](docs/CodeQualityAudit.md) — findings and recommended follow-up
 
@@ -70,11 +72,11 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-These are setup instructions based on the repository layout and requirements; a clean installation was not verified as part of this documentation stage. On Apple Silicon, PyTorch/OpenCV installation and inference behavior should be validated in the chosen Python environment.
+These steps were checked with a clean installation on an Apple Silicon Mac with Python 3.11. CI also installs the pinned packages on Ubuntu with Python 3.11, using CPU builds of PyTorch. Neither check runs YOLO inference, so validate inference behavior in the chosen Python environment.
 
 ### Model file
 
-`YOLODetector` defaults to `YOLO("yolov8n.pt")`. To use a local copy under `models/`, pass an explicit path from the repository root:
+`YOLODetector` defaults to `YOLO("yolov8n.pt")`, a path relative to the working directory. From the repository root, this is the `yolov8n.pt` file tracked in Git. To use a local copy under `models/` instead, pass an explicit path:
 
 ```bash
 python -c "from detection.yolo_detector import YOLODetector; YOLODetector(model_path='models/yolov8n.pt')"
@@ -86,7 +88,7 @@ If the selected weight file is absent, Ultralytics may attempt acquisition accor
 shasum -a 256 models/yolov8n.pt
 ```
 
-For reproducibility, contributors should record that checksum, the model source, and the Ultralytics version in experiment notes. No expected checksum is provided by this repository. The root `yolov8n.pt` was removed from this worktree; a local copy may exist under `models/`, which is ignored by Git. No repository-managed model downloader or checksum manifest currently exists. Review the model's own license and distribution terms.
+For reproducibility, contributors should record that checksum, the model source, and the Ultralytics version in experiment notes. No expected checksum is provided by this repository. The root `yolov8n.pt` is tracked in Git, although `.gitignore` also lists it. `.pt` files under `models/` are ignored by Git, so a fresh clone does not contain them. No repository-managed model downloader or checksum manifest currently exists. Review the model's own license and distribution terms.
 
 ## Running the application components
 
@@ -110,14 +112,16 @@ Streamlit discovers the additional pages in `dashboard/pages/`. The dashboard re
 
 ## Tests and development scripts
 
-Install test tooling separately from runtime dependencies:
+After installing the runtime dependencies, install the test tooling and run the automated tests:
 
 ```bash
 python -m pip install -r requirements-dev.txt
 python -m pytest tests/unit/test_database.py tests/unit/test_component_injection.py -v
 ```
 
-The database and dependency-injection suites use temporary databases and storage paths. Several older files under `tests/unit/` and `tests/integration/` remain manual scripts that run at import time; some access the default database, write under `captures/`, or load YOLO weights. Do not treat those scripts as safe pytest cases or run them as a suite without reviewing them first. Hardware and performance test folders contain no substantive cases.
+The database and dependency-injection suites use temporary databases and storage paths, and fake models instead of YOLO weights. The CI workflow in `.github/workflows/ci.yml` runs the same two suites on every pull request and every push to `main`. It also checks that every Python file compiles and that the tests leave project files unchanged.
+
+Several older files under `tests/unit/` and `tests/integration/` remain manual scripts that run at import time; some access the default database, write under `captures/`, or load YOLO weights. Do not treat those scripts as safe pytest cases or run them as a suite without reviewing them first. CI excludes them. Hardware and performance test folders contain no substantive cases.
 
 ## Data and database
 
@@ -128,7 +132,7 @@ The manager uses `database/seds.db` relative to the current working directory. T
 - The application entry point does not orchestrate detection.
 - The rules engine, detector, evidence manager, and persistence service are separate components.
 - The detection service does not yet orchestrate the detector, rules, event IDs, batch persistence, and evidence metadata into one image-processing operation.
-- Automated pytest coverage currently focuses on database reliability and dependency injection; older manual scripts remain and a clean install has not been verified.
+- Automated pytest coverage is limited to database reliability and dependency injection. YOLO inference, the dashboard and the older manual scripts are not covered.
 - No video inference, object tracking, camera capture pipeline, cloud synchronization, or notification integration is implemented.
 - Raspberry Pi 4B deployment, CPU performance, memory use, camera operation, and startup behavior are not validated.
 - No accuracy, latency, or benchmark results are claimed.
